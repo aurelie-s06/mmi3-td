@@ -41,6 +41,16 @@ export class TmdbService {
 
     return response.results
   }
+
+  /**
+   * Récupère le détail d'un film.
+   * https://developer.themoviedb.org/reference/movie-details
+   */
+  async find(tmdbId: number): Promise<TmdbMovie> {
+    return this.#client
+      .get(`movie/${tmdbId}`, { searchParams: { language: 'fr-FR' } })
+      .json<TmdbMovie>()
+  }
 }
 
 export default new TmdbService()
