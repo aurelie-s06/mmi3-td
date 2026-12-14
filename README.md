@@ -155,3 +155,32 @@ Ensuite j'ai demandé a L'IA de faire des tests :
 ### À savoir expliquer
 
 **Pourquoi un job par film plutôt qu'un seul job qui boucle sur tout ?** Avec une seule boucle, si TMDB plante au 50ᵉ film, les films suivants ne sont pas traités et le nouvel essai recommence tout depuis le premier film. Avec un job par film, seul le film en échec est refait, les autres continuent normalement, et le worker peut en traiter jusqu'à 5 en même temps (`concurrency: 5`).
+
+## Étape 4 : planifier la synchronisation
+
+### Ce que j'ai compris du besoin
+
+Le catalogue doit se mettre à jour tout seul chaque nuit à 3h, heure de Paris, sans `cron` système : c'est la planification de `@adonisjs/queue` qui s'en charge.
+
+### Fichiers créés ou modifiés
+
+- `start/scheduler.ts` : planifie le job `UpdateAllMovies` de l'étape 3. `0 3 * * *` veut dire « tous les jours à 3h00 ».
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+Pour cette étape, c'est l'IA qui a écrit le code de `start/scheduler.ts`, à ma demande. Elle a aussi fait les tests.
+
+### Comment ça a été vérifié
+
+Tests faits par l'IA :
+
+- **pas de doublon** : après deux démarrages du serveur, `node ace queue:scheduler:list` affiche toujours une seule planification, prévue à 02:00 UTC, donc 3h à Paris en hiver ;
+- **déclenchement sans attendre 3h** : sur une copie du projet, `next_run_at` a été mis à `0` dans la table `queue_schedules`. Le worker a lancé le job tout de suite (`Run Count` est passé de 0 à 1), puis la prochaine exécution a été reprogrammée à 3h.
+
+### À savoir expliquer
+
+**Qui enregistre la planification, qui l'exécute ?** Le serveur l'enregistre dans la table `queue_schedules` à son démarrage. Le worker surveille cette table et lance le job quand l'heure est arrivée. Si le worker est arrêté à 3h, rien ne se lance à ce moment-là.
+
+**Pourquoi redémarrer le serveur ne crée pas de doublon ?** La planification a un identifiant fixe, `update-all-movies`. Si elle existe déjà, elle est mise à jour au lieu d'être ajoutée.
+
+**Pourquoi préciser le fuseau horaire ?** Par défaut, la file utilise l'heure UTC. Sans `Europe/Paris`, le job se lancerait à 4h en hiver et à 5h en été.
