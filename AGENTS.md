@@ -12,6 +12,7 @@ TP R5.06 (BUT MMI 3) : synchroniser un catalogue de films avec TMDB et alerter l
 ## Commandes
 
 - `npm run dev` : serveur sur http://localhost:3333
+- `node ace queue:work --all-queues` : worker, dans un second terminal. Sans option, il n'écoute que la file `default`
 - `node ace migration:run` : migrations
 - `node ace db:seed` : import des films et des utilisateurs de test
 - `npm run typecheck` et `npm run lint` : à lancer après chaque modification
