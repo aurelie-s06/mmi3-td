@@ -219,3 +219,41 @@ Tests faits par l'IA :
 **Pourquoi un code de sortie non nul en cas d'erreur ?** `0` veut dire que tout s'est bien passé. Avec un autre code, un script qui lance la commande sait qu'elle a échoué.
 
 **Pourquoi `--all` n'affiche pas de tableau ?** La commande ajoute seulement un job dans la file. C'est le worker qui fait les mises à jour, dans un autre process.
+
+## Étape 6 : importer les prochaines sorties
+
+### Ce que j'ai compris du besoin
+
+Le seeder n'importe que les films populaires, donc il n'y avait presque aucun film à venir en base (4 sur 99). Il faut ajouter chaque nuit les films qui sortent bientôt en France, sans créer de doublons.
+
+### Fichiers créés ou modifiés
+
+- `app/services/tmdb_service.ts` : `upcoming()` lit une page des prochaines sorties en France. `find()` renvoie maintenant la date de sortie française.
+- `app/services/movie_service.ts` : `importUpcoming()` parcourt 5 pages maximum, garde les films qui sortent aujourd'hui ou plus tard, et compte les films ajoutés et mis à jour.
+- `app/jobs/import_upcoming_movies.ts` (créé) : le job qui lance l'import, dans la file `tmdb`.
+- `commands/movies_upcoming.ts` (créé) : la commande `movies:upcoming`. Avec `--queue`, c'est le worker qui fait l'import.
+- `start/scheduler.ts` : planifie l'import chaque nuit à 1h, avant la synchronisation de 3h.
+- `database/seeders/movie_seeder.ts` : importe aussi les prochaines sorties, avec la même fonction.
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+Pour cette étape, c'est l'IA qui a écrit le code, à ma demande. Elle a aussi fait les tests.
+
+### Comment ça a été vérifié
+
+Tests faits par l'IA :
+
+- **premier import** : 43 films ajoutés et 3 mis à jour. Les films à venir sont passés de 4 à 48 ;
+- **deuxième import juste après** : 0 ajouté, 0 mis à jour, donc aucun doublon ;
+- **import puis synchronisation complète par le worker** : les dates de sortie françaises sont conservées ;
+- **seeder relancé** : toujours 142 films, sans doublon.
+
+### Le problème rencontré : la date de sortie
+
+TMDB ne donne pas la même date partout : la liste des prochaines sorties donne la date française, mais le détail d'un film donne la date mondiale. Par exemple, « Tabloïd » sort le 6 janvier 2027 en France, mais le détail indiquait le 10 décembre 2026. La synchronisation de 3h aurait donc remplacé les bonnes dates. Pour corriger ça, `find()` demande aussi les dates par pays (`release_dates`) et garde la première sortie en salle en France.
+
+### À savoir expliquer
+
+**Pourquoi l'import ne crée pas de doublon ?** `firstOrNew` cherche d'abord le film avec son identifiant TMDB. S'il existe, il est mis à jour, sinon il est créé. En plus, la colonne `tmdb_id` est unique en base.
+
+**Pourquoi planifier l'import à 1h et pas à 2h ?** Il doit passer avant la synchronisation de 3h. Et la nuit du passage à l'heure d'été, 2h du matin n'existe pas.

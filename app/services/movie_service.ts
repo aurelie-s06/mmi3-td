@@ -1,6 +1,8 @@
-import type Movie from '#models/movie'
+import Movie from '#models/movie'
 import tmdb, { type TmdbMovie } from '#services/tmdb_service'
 import { DateTime } from 'luxon'
+
+const MAX_UPCOMING_PAGES = 5
 
 export interface MovieChange {
   column: string
@@ -46,4 +48,34 @@ export async function updateFromTmdb(movie: Movie): Promise<MovieChange[]> {
   }
 
   return changes
+}
+
+/**
+ * Importe les prochaines sorties en France et compte les films ajoutés et modifiés.
+ */
+export async function importUpcoming() {
+  const today = DateTime.now().setZone('Europe/Paris').toISODate()!
+  let added = 0
+  let updated = 0
+
+  for (let page = 1; page <= MAX_UPCOMING_PAGES; page++) {
+    const { results, total_pages: totalPages } = await tmdb.upcoming(page)
+
+    for (const tmdbMovie of results) {
+      // Les dates AAAA-MM-JJ se comparent comme du texte
+      if (tmdbMovie.release_date < today) continue
+
+      const movie = await Movie.firstOrNew({ tmdbId: tmdbMovie.id })
+      movie.merge(toMovieAttributes(tmdbMovie))
+
+      if (!movie.$isPersisted) added++
+      else if (movie.$isDirty) updated++
+
+      await movie.save()
+    }
+
+    if (page >= totalPages) break
+  }
+
+  return { added, updated }
 }
