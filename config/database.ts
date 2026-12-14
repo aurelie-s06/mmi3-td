@@ -26,6 +26,11 @@ const dbConfig = defineConfig({
        */
       useNullAsDefault: true,
 
+      // Tables de la file : pas de modèle à générer
+      schemaGeneration: {
+        excludeTables: ['queue_jobs', 'queue_schedules'],
+      },
+
       migrations: {
         /**
          * Sort migration files naturally by filename.
