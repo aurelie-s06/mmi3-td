@@ -1,6 +1,6 @@
 import Movie from '#models/movie'
+import { todayInParis } from '#services/movie_service'
 import MovieTransformer from '#transformers/movie_transformer'
-import { DateTime } from 'luxon'
 import type { HttpContext } from '@adonisjs/core/http'
 
 /**
@@ -12,14 +12,31 @@ const MIN_VOTES_FOR_TOP_RATED = 500
 
 export default class HomeController {
   async index({ inertia }: HttpContext) {
-    const [featured, popular, newest, topRated] = await Promise.all([
-      Movie.query().whereNotNull('backdropPath').orderBy('popularity', 'desc').first(),
+    const today = todayInParis()
 
-      Movie.query().orderBy('popularity', 'desc').offset(1).limit(6),
+    // La bannière ne montre que des films déjà sortis
+    const featured = await Movie.query()
+      .whereNotNull('backdropPath')
+      .where('releaseDate', '<=', today)
+      .orderBy('popularity', 'desc')
+      .first()
+
+    const [popular, upcoming, newest, topRated] = await Promise.all([
+      // Le film de la bannière n'est pas répété dans ce rail
+      Movie.query()
+        .whereNot('id', featured?.id ?? 0)
+        .orderBy('popularity', 'desc')
+        .limit(6),
+
+      Movie.query()
+        .where('releaseDate', '>', today)
+        .orderBy('releaseDate', 'asc')
+        .orderBy('popularity', 'desc')
+        .limit(6),
 
       Movie.query()
         .whereNotNull('releaseDate')
-        .where('releaseDate', '<=', DateTime.now().toSQLDate()!)
+        .where('releaseDate', '<=', today)
         .orderBy('releaseDate', 'desc')
         .limit(6),
 
@@ -32,6 +49,7 @@ export default class HomeController {
     return inertia.render('home', {
       featured: MovieTransformer.transform(featured),
       popular: MovieTransformer.transform(popular).useVariant('toSummary'),
+      upcoming: MovieTransformer.transform(upcoming).useVariant('toSummary'),
       newest: MovieTransformer.transform(newest).useVariant('toSummary'),
       topRated: MovieTransformer.transform(topRated).useVariant('toSummary'),
     })

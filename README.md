@@ -257,3 +257,35 @@ TMDB ne donne pas la même date partout : la liste des prochaines sorties donne 
 **Pourquoi l'import ne crée pas de doublon ?** `firstOrNew` cherche d'abord le film avec son identifiant TMDB. S'il existe, il est mis à jour, sinon il est créé. En plus, la colonne `tmdb_id` est unique en base.
 
 **Pourquoi planifier l'import à 1h et pas à 2h ?** Il doit passer avant la synchronisation de 3h. Et la nuit du passage à l'heure d'été, 2h du matin n'existe pas.
+
+## Étape 7 : la section « Prochainement au cinéma »
+
+### Ce que j'ai compris du besoin
+
+La page d'accueil doit présenter les 6 prochaines sorties, de la plus proche à la plus lointaine, avec leur date de sortie en toutes lettres. La bannière ne doit jamais montrer un film qui n'est pas encore sorti.
+
+### Fichiers créés ou modifiés
+
+- `app/controllers/home_controller.ts` : récupère les 6 films à venir et limite la bannière aux films déjà sortis.
+- `app/services/movie_service.ts` : `todayInParis()` donne la date du jour à Paris, pour l'import et pour l'accueil.
+- `app/models/movie.ts` et `app/transformers/movie_transformer.ts` : ajoutent la date en toutes lettres (`releaseDateText`) et l'envoient à la page.
+- `inertia/components/movie_rail.tsx` et `inertia/components/movie_card.tsx` : nouvelle option `upcoming`, qui cache « Tout voir » et affiche la date à la place de l'année et de la note.
+- `inertia/pages/home.tsx` : affiche le nouveau rail.
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+Pour cette étape, c'est l'IA qui a écrit le code, à ma demande. Elle a aussi fait les tests et rédigé.
+
+### Comment ça a été vérifié
+
+Tests faits par l'IA :
+
+- **ordre et dates** : le rail affiche 6 films, du 15 au 16 décembre 2026 ;
+- **bannière** : avec un film pas encore sorti placé en tête de la popularité, la bannière montre toujours un film déjà sorti ;
+- **aucun film à venir** : la liste envoyée à la page est vide, et le rail ne s'affiche pas quand sa liste est vide.
+
+### À savoir expliquer
+
+**Pourquoi calculer la date du jour à Paris ?** Le serveur est en UTC. Entre minuit et 1h du matin à Paris (2h en été), il croit être encore la veille.
+
+**Pourquoi la date est-elle mise en forme côté serveur ?** Un navigateur réglé sur un autre fuseau horaire pourrait afficher le jour d'avant.

@@ -11,6 +11,13 @@ export interface MovieChange {
 }
 
 /**
+ * Date du jour à Paris, au format AAAA-MM-JJ (le serveur tourne en UTC).
+ */
+export function todayInParis() {
+  return DateTime.now().setZone('Europe/Paris').toISODate()!
+}
+
+/**
  * Convertit un film TMDB en attributs du modèle Movie.
  */
 export function toMovieAttributes(movie: TmdbMovie) {
@@ -54,7 +61,7 @@ export async function updateFromTmdb(movie: Movie): Promise<MovieChange[]> {
  * Importe les prochaines sorties en France et compte les films ajoutés et modifiés.
  */
 export async function importUpcoming() {
-  const today = DateTime.now().setZone('Europe/Paris').toISODate()!
+  const today = todayInParis()
   let added = 0
   let updated = 0
 

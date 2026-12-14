@@ -11,6 +11,7 @@ export default class MovieTransformer extends BaseTransformer<Movie> {
       title: this.resource.title,
       posterUrl: this.resource.posterUrl,
       releaseYear: this.resource.releaseYear,
+      releaseDateText: this.resource.releaseDateText,
       voteAverage: this.resource.voteAverage,
     }
   }

@@ -13,4 +13,12 @@ export default class Movie extends MovieSchema {
   get releaseYear(): number | null {
     return this.releaseDate ? this.releaseDate.year : null
   }
+
+  /**
+   * Date de sortie en toutes lettres, par exemple « 9 décembre 2026 ».
+   */
+  get releaseDateText(): string | null {
+    if (!this.releaseDate) return null
+    return this.releaseDate.setLocale('fr').toFormat('d MMMM yyyy').replace(/^1 /, '1er ')
+  }
 }
