@@ -184,3 +184,38 @@ Tests faits par l'IA :
 **Pourquoi redémarrer le serveur ne crée pas de doublon ?** La planification a un identifiant fixe, `update-all-movies`. Si elle existe déjà, elle est mise à jour au lieu d'être ajoutée.
 
 **Pourquoi préciser le fuseau horaire ?** Par défaut, la file utilise l'heure UTC. Sans `Europe/Paris`, le job se lancerait à 4h en hiver et à 5h en été.
+
+## Étape 5 : la commande `movies:sync`
+
+### Ce que j'ai compris du besoin
+
+Il faut pouvoir relancer la mise à jour à la main depuis le terminal, pour un seul film ou pour tout le catalogue, sans attendre 3h du matin.
+
+### Fichiers créés ou modifiés
+
+- `commands/movies_sync.ts` (créé) : la commande `movies:sync`. Elle réutilise le service de l'étape 2 et les jobs de l'étape 3.
+
+| Commande                          | Effet                                                              |
+| --------------------------------- | ------------------------------------------------------------------ |
+| `node ace movies:sync 42`         | met à jour le film 42 tout de suite et affiche les changements     |
+| `node ace movies:sync 42 --queue` | ajoute un job `UpdateMovie` dans la file, traité par le worker     |
+| `node ace movies:sync --all`      | ajoute le job `UpdateAllMovies` dans la file, traité par le worker |
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+Pour cette étape, c'est l'IA qui a écrit le code de la commande, à ma demande. Elle a aussi fait les tests.
+
+### Comment ça a été vérifié
+
+Tests faits par l'IA :
+
+- **film modifié à la main en base** (titre, synopsis et date) : le tableau affiche les 3 changements, avec le synopsis tronqué à 50 caractères ;
+- **même commande relancée** : un message indique que le film est déjà à jour ;
+- **sans argument, identifiant inconnu ou film absent de TMDB** : une erreur claire et un code de sortie à 1 ;
+- **`--queue` et `--all`** : les jobs sont ajoutés à la file, puis traités par le worker.
+
+### À savoir expliquer
+
+**Pourquoi un code de sortie non nul en cas d'erreur ?** `0` veut dire que tout s'est bien passé. Avec un autre code, un script qui lance la commande sait qu'elle a échoué.
+
+**Pourquoi `--all` n'affiche pas de tableau ?** La commande ajoute seulement un job dans la file. C'est le worker qui fait les mises à jour, dans un autre process.
