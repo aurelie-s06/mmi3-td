@@ -52,3 +52,106 @@ Ensuite dans le navigateur, avec `npm run dev` :
 - `/` : la page d'accueil affiche bien les films ;
 - `/movies` : la liste du catalogue avec les affiches et les titres ;
 - `/movies/:id` : en cliquant sur un film, j'arrive sur sa fiche.
+
+## Étape 1 : la file
+
+### Ce que j'ai compris du besoin
+
+Les mises à jour TMDB ne doivent pas tourner pendant une requête HTTP ni dans un `cron` : elles passent par une file `@adonisjs/queue` avec le driver `database`. Le serveur ajoute les jobs à la file, et un worker lancé à part les exécute.
+
+### Fichiers créés ou modifiés
+
+- `package.json` : mise à jour de `@adonisjs/core` (nécessaire pour la queue), ajout de `@adonisjs/queue` et de l'alias `#jobs/*`.
+- `adonisrc.ts` : enregistre les commandes et le provider de la queue, et charge `start/scheduler.ts`.
+- `config/queue.ts` : driver `database` par défaut, file `tmdb`, 5 jobs en parallèle, et jobs cherchés dans `app/jobs/`.
+- `database/migrations/…_create_queue_tables.ts` : crée les tables `queue_jobs` et `queue_schedules`.
+- `config/database.ts` : exclut ces deux tables de la génération du schéma, puisqu'elles n'ont pas de modèle.
+- `start/env.ts` et `.env.example` : nouvelle variable `QUEUE_DRIVER`.
+- `start/scheduler.ts` : vide pour l'instant, il accueillera les tâches planifiées.
+- `AGENTS.md` : ajout de la commande du worker.
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+Je code moi-même et je ne demande à l'IA que quand je bloque. Sur cette étape, ce qu'elle m'a proposé en faisait plus que nécessaire : je lui ai fait simplifier le code. Elle avait aussi activé le mode WAL de SQLite, que j'ai fait enlever, parce que l'étape ne le demandait pas et que je ne voulais pas d'un réglage que je ne sais pas encore expliquer.
+
+### Comment j'ai vérifié que ça marche
+
+J'ai lancé `node ace migration:run` et vérifié que les tables `queue_jobs` et `queue_schedules` existent dans `tmp/db.sqlite3`. J'ai ensuite lancé le serveur (`npm run dev`) et le worker (`node ace queue:work --all-queues`) dans deux terminaux, sans erreur.
+
+### À savoir expliquer
+
+**À quoi servent le serveur et le worker, et pourquoi `--all-queues` ?** Le serveur répond aux requêtes et ajoute des jobs dans la file ; le worker est un processus à part qui récupère ces jobs et les exécute. Sans option, le worker n'écoute que la file `default` : nos jobs sont dans la file `tmdb`, donc sans `--all-queues` ils ne seraient jamais traités.
+
+**Si le worker est arrêté et que le serveur tourne, que devient un job ajouté ?** Il n'est pas perdu : il est enregistré dans la table `queue_jobs` et reste en attente. Dès que je relance le worker, il le récupère et l'exécute.
+
+**Si TMDB plante au 50ᵉ film, quelle différence entre une file et une boucle lancée par un `cron` ?** Avec une boucle, le script s'arrête au 50ᵉ film : la suite n'est pas faite, rien n'est retenté, et il faut tout relancer. Avec une file, chaque film est un job indépendant : seul celui qui a échoué est retenté plus tard, les autres continuent, et je sais exactement lequel a planté.
+
+## Étape 2 : mise à jour d'un film
+
+### Ce que j'ai compris du besoin
+
+Il faut pouvoir mettre à jour un film déjà en base à partir de ses données TMDB actuelles, sans dupliquer le code de l'import et sans écrire en base pour rien.
+
+### Fichiers créés ou modifiés
+
+- `app/services/tmdb_service.ts` : nouvelle méthode `find()`, qui récupère le détail d'un film TMDB en français.
+- `app/services/movie_service.ts` (créé) : `toMovieAttributes()` convertit un film TMDB en attributs de notre modèle `Movie`, et `updateFromTmdb()` met un film à jour et renvoie la liste des colonnes modifiées.
+- `database/seeders/movie_seeder.ts` : utilise maintenant `toMovieAttributes()` au lieu de sa propre conversion.
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+J'ai codé cette étape moi-même, sans reprendre de code proposé par l'IA : je ne l'utilise que quand je bloque.
+
+### Comment j'ai vérifié que ça marche
+
+J'ai mis à jour les films depuis TMDB : seuls 44 films sur 99 ont une nouvelle date `updated_at`. Ce sont ceux qui avaient vraiment changé chez TMDB ; les 55 autres n'ont pas été réécrits.
+
+### Pourquoi la conversion n'est écrite qu'une fois
+
+Le seeder et la mise à jour ont besoin de la même conversion « film TMDB → film de notre base ». En la mettant dans une seule fonction, `toMovieAttributes()`, il n'y a qu'un endroit à modifier si on ajoute une colonne, et les deux ne peuvent pas diverger.
+
+## Étape 3 : les jobs
+
+### Ce que j'ai compris du besoin
+
+La mise à jour de l'étape 2 doit tourner dans la file, film par film, pour qu'une erreur sur un film ne bloque pas les autres.
+
+### Fichiers créés ou modifiés
+
+- `app/jobs/update_movie.ts` : met à jour un seul film. Il est retenté 3 fois maximum, avec un délai qui augmente à chaque essai (à partir de 10 s).
+- `app/jobs/update_all_movies.ts` : récupère l'id de tous les films et ajoute un job `UpdateMovie` par film dans la file `tmdb`.
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+J'ai codé cette étape moi-même, sans reprendre de code proposé par l'IA : je ne l'utilise que quand je bloque.
+
+### Comment j'ai vérifié que ça marche
+
+Dans un premier terminal, j'ai ajouté la mise à jour complète dans la file :
+
+```bash
+node ace repl
+const Job = await importDefault('#jobs/update_all_movies')
+await Job.dispatch({})
+.exit
+```
+
+Mon worker (`node ace queue:work --all-queues`) tournait déjà dans un second terminal. Du coup, juste après le `dispatch`, la table `queue_jobs` contenait déjà **0 job** : le worker avait récupéré le job tout de suite, l'avait traité puis supprimé de la file. Après le passage du worker, il y avait toujours **0 job**. Si le worker est arrêté, le job reste en attente dans `queue_jobs` (1 job) jusqu'à ce qu'on le relance.
+
+Dans la table `movies`, **1 film sur 99** a un nouvel `updated_at`. Ce n'est pas le cas de tous, parce qu'on n'écrit en base que si quelque chose a changé chez TMDB (étape 2) : tous les films avaient déjà été mis à jour vingt minutes plus tôt, et depuis, un seul avait changé chez TMDB. Les 98 autres, identiques, n'ont pas été réenregistrés.
+
+Ensuite j'ai demandé a L'IA de faire des tests :
+
+- **film absent de la base** : le job se termine sans erreur ;
+- **404 chez TMDB** : un avertissement dans les logs, sans nouvel essai ;
+- **TMDB en panne** : 3 nouveaux essais de plus en plus espacés, puis l'échec écrit dans les logs.
+
+### Ce qui se passe avec un 404 ou si TMDB est en panne
+
+- **Le film a été supprimé de notre base entre-temps** : le job s'arrête sans rien faire.
+- **404, le film n'existe plus chez TMDB** : réessayer ne servirait à rien. Le job écrit un avertissement dans les logs et se termine normalement.
+- **TMDB en panne ou autre erreur** : le job relance l'erreur, et la file le retente plus tard, avec un délai de plus en plus long. Après 3 nouveaus essais, `failed()` écrit l'erreur dans les logs avec l'id du film.
+
+### À savoir expliquer
+
+**Pourquoi un job par film plutôt qu'un seul job qui boucle sur tout ?** Avec une seule boucle, si TMDB plante au 50ᵉ film, les films suivants ne sont pas traités et le nouvel essai recommence tout depuis le premier film. Avec un job par film, seul le film en échec est refait, les autres continuent normalement, et le worker peut en traiter jusqu'à 5 en même temps (`concurrency: 5`).
