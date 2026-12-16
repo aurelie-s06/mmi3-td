@@ -1,4 +1,5 @@
 import Movie from '#models/movie'
+import MovieFollow from '#models/movie_follow'
 import tmdb, { type TmdbMovie } from '#services/tmdb_service'
 import { DateTime } from 'luxon'
 
@@ -22,6 +23,17 @@ export function todayInParis() {
  */
 export function isUpcoming(movie: Movie) {
   return movie.releaseDate !== null && movie.releaseDate.toISODate()! > todayInParis()
+}
+
+/**
+ * Suivis dont le film est sorti (aujourd'hui ou avant) et dont l'alerte n'est pas envoyée.
+ */
+export function findPendingAlerts() {
+  return MovieFollow.query()
+    .whereNull('notifiedAt')
+    .whereHas('movie', (movies) => movies.where('releaseDate', '<=', todayInParis()))
+    .preload('user')
+    .preload('movie')
 }
 
 /**
