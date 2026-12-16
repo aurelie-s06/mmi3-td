@@ -1,4 +1,5 @@
 import type Movie from '#models/movie'
+import { isUpcoming } from '#services/movie_service'
 import { BaseTransformer } from '@adonisjs/core/transformers'
 
 export default class MovieTransformer extends BaseTransformer<Movie> {
@@ -24,6 +25,7 @@ export default class MovieTransformer extends BaseTransformer<Movie> {
       overview: this.resource.overview,
       backdropUrl: this.resource.backdropUrl,
       releaseDate: this.resource.releaseDate?.toISODate() ?? null,
+      isUpcoming: isUpcoming(this.resource),
       voteCount: this.resource.voteCount,
       originalLanguage: this.resource.originalLanguage,
     }

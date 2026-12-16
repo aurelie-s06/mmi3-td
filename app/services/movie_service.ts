@@ -18,6 +18,13 @@ export function todayInParis() {
 }
 
 /**
+ * Le film n'est pas encore sorti.
+ */
+export function isUpcoming(movie: Movie) {
+  return movie.releaseDate !== null && movie.releaseDate.toISODate()! > todayInParis()
+}
+
+/**
  * Convertit un film TMDB en attributs du modèle Movie.
  */
 export function toMovieAttributes(movie: TmdbMovie) {
