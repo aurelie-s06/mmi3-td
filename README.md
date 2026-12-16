@@ -289,3 +289,46 @@ Tests faits par l'IA :
 **Pourquoi calculer la date du jour à Paris ?** Le serveur est en UTC. Entre minuit et 1h du matin à Paris (2h en été), il croit être encore la veille.
 
 **Pourquoi la date est-elle mise en forme côté serveur ?** Un navigateur réglé sur un autre fuseau horaire pourrait afficher le jour d'avant.
+
+## Étape 8 : suivre un film à venir
+
+### Ce que j'ai compris du besoin
+
+Un utilisateur connecté peut demander à être averti de la sortie d'un film. Il reçoit un email de confirmation.
+
+### Fichiers créés ou modifiés
+
+- `config/mail.ts`, `start/env.ts` et `.env.example` : installation de `@adonisjs/mail`, avec un envoi vers MailDev en local.
+- `database/migrations/…_create_movie_follows_table.ts` : crée la table `movie_follows`, qui relie un utilisateur à un film. `notified_at` reste vide tant que l'alerte n'est pas envoyée.
+- `app/models/movie_follow.ts` : le modèle d'un suivi, relié à l'utilisateur et au film.
+- `app/controllers/movie_follows_controller.ts` : `store` crée le suivi, `destroy` le supprime.
+- `app/jobs/send_follow_confirmation.ts` : envoie l'email de confirmation, dans la file `mails`.
+- `app/services/movie_service.ts` : `isUpcoming()`, la règle « pas encore sorti », utilisée par le contrôleur et par l'affichage.
+- `start/routes.ts` : les deux routes, réservées aux utilisateurs connectés.
+- `inertia/pages/movies/show.tsx` : le bouton « M'avertir à la sortie » ou « Ne plus suivre ».
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+J'ai codé cette étape moi-même, et j'ai créé et lancé la migration dans le terminal. J'ai bloqué sur trois erreurs, que l'IA m'a aidée à corriger :
+
+- **l'email bloquait la page** : j'appelais `mail.send()` directement dans le contrôleur. La réponse attendait l'envoi, et si le serveur mail était éteint, la page plantait avec une erreur 500. L'envoi est maintenant fait par le job `SendFollowConfirmation`, dans la file `mails`, qui le retente plus tard en cas de panne ;
+- **« Ne plus suivre » ne supprimait rien** : la route s'appelait `:id`, mais le contrôleur lisait `params.movie_id`. L'identifiant valait donc `undefined` et aucun suivi n'était trouvé. Les deux noms sont maintenant alignés ;
+- **le job échouait en arrière-plan** : l'email a besoin de l'utilisateur, du film et de sa date en toutes lettres. Le job charge maintenant ces relations avec `preload`. Il vérifie aussi que le suivi existe encore, au cas où l'utilisateur l'a supprimé avant l'envoi.
+
+### Comment j'ai vérifié que ça marche
+
+J'ai fait les tests à la main, avec le serveur, le worker et MailDev lancés dans trois terminaux :
+
+- **visiteur non connecté** : le bouton n'apparaît pas, et après une déconnexion, un clic sur le bouton renvoie vers la page de connexion ;
+- **serveur mail éteint** : la page répond tout de suite, le worker affiche l'erreur et le job reste dans `queue_jobs` ;
+- **serveur mail rallumé** : l'email arrive dans MailDev, et `queue_jobs` se vide ;
+- **film déjà sorti** : pas de bouton, et même depuis une page restée ouverte, le suivi est refusé ; rien n'est ajouté dans `movie_follows` ;
+- **suivre deux fois le même film** : un seul suivi est enregistré, et un `insert` en double dans la base renvoie `UNIQUE constraint failed`.
+
+### À savoir expliquer
+
+**Pourquoi un job pour envoyer l'email ?** Le contrôleur ajoute seulement un job dans la file, puis répond. C'est le worker qui envoie l'email. Si le serveur mail est en panne, la requête fonctionne quand même.
+
+**Que se passe-t-il si un film ou un utilisateur est supprimé ?** Grâce à `onDelete('CASCADE')`, la base supprime aussi ses suivis.
+
+**Pourquoi la contrainte `unique` en base ?** Elle empêche un utilisateur de suivre deux fois le même film, même si deux requêtes arrivent en même temps.
