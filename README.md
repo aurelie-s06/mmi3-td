@@ -332,3 +332,40 @@ J'ai fait les tests à la main, avec le serveur, le worker et MailDev lancés da
 **Que se passe-t-il si un film ou un utilisateur est supprimé ?** Grâce à `onDelete('CASCADE')`, la base supprime aussi ses suivis.
 
 **Pourquoi la contrainte `unique` en base ?** Elle empêche un utilisateur de suivre deux fois le même film, même si deux requêtes arrivent en même temps.
+
+## Étape 9 : envoyer les alertes de sortie
+
+### Ce que j'ai compris du besoin
+
+Le jour où un film suivi sort, l'utilisateur reçoit un email. Chaque alerte n'est envoyée qu'une seule fois, même si le job tourne plusieurs fois.
+
+### Fichiers créés ou modifiés
+
+- `app/services/movie_service.ts` : `findPendingAlerts()` cherche les suivis dont le film est sorti aujourd'hui ou avant et dont l'alerte n'est pas encore envoyée (`notified_at` vide).
+- `app/jobs/notify_movie_releases.ts` (créé) : récupère ces suivis et ajoute un job `SendReleaseAlert` par suivi dans la file `mails`.
+- `app/jobs/send_release_alert.ts` (créé) : envoie l'email d'un seul suivi, puis remplit `notified_at`. Il est retenté 3 fois maximum, avec un délai qui augmente à chaque essai (à partir de 10 s).
+- `start/scheduler.ts` : planifie `NotifyMovieReleases` chaque jour à 8h, heure de Paris.
+
+### Ce que l'IA a proposé, gardé, refusé ou corrigé
+
+J'ai codé cette étape moi-même. J'ai bloqué sur le texte de l'email : j'avais écrit `/n/n` au lieu de `\n\n` pour les retours à la ligne. L'email affichait donc les caractères `/n/n` tels quels, sans aller à la ligne. L'IA m'a montré qu'un retour à la ligne s'écrit avec un antislash (`\n`), et l'a corrigé.
+
+### Comment j'ai vérifié que ça marche
+
+J'ai fait les tests à la main, avec le serveur, le worker et MailDev lancés dans trois terminaux. J'ai passé la date d'un film suivi à aujourd'hui, puis lancé `NotifyMovieReleases` depuis `node ace repl`, sans attendre 8h :
+
+- **film qui sort aujourd'hui** : l'email arrive dans MailDev, et `notified_at` est rempli ;
+- **job relancé une deuxième fois** : aucun deuxième email ;
+- **suivi supprimé avant l'envoi** : aucun email ;
+- **sortie repoussée** : aucun email ;
+- **serveur mail éteint** : le worker affiche l'erreur et `notified_at` reste vide. Une fois MailDev relancé, l'email arrive au nouvel essai.
+
+### À savoir expliquer
+
+**Pourquoi un job par alerte ?** Si l'envoi échoue pour un utilisateur, seule son alerte est retentée. Les autres partent normalement.
+
+**Comment éviter d'envoyer deux fois la même alerte ?** `notified_at` n'est rempli qu'après l'envoi réussi, et les suivis déjà notifiés ne sont plus sélectionnés. Si l'email échoue, `notified_at` reste vide et l'alerte sera retentée. En plus, `dedup` empêche d'ajouter deux fois le job d'un même suivi dans la file.
+
+**Pourquoi revérifier le suivi dans `SendReleaseAlert` ?** Entre l'ajout du job et son exécution, l'utilisateur peut avoir arrêté de suivre le film, ou la synchronisation a pu repousser la date de sortie.
+
+**Pourquoi 8h ?** Après l'import de 1h et la synchronisation de 3h, les dates de sortie sont à jour. Et les emails n'arrivent pas en pleine nuit.
